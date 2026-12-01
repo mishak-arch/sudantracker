@@ -32,7 +32,7 @@ KEYWORDS = [
 ]
 START_DATE = os.getenv("START_DATE", "2026-01-01")  # keep bills with action on/after this date
 CONGRESS = int(os.getenv("CONGRESS", "119"))        # 119th Congress = 2025-2026
-NOTION_DATABASE_ID = os.getenv("NOTION_DATABASE_ID", "429918be5a9f807cb264caa7fec76ef3")
+NOTION_DATABASE_ID = os.getenv("NOTION_DATABASE_ID", "429918be5a9f80d7ac13c580d39d6969")
 DRY_RUN = os.getenv("DRY_RUN", "false").strip().lower() == "true"  # true = print only, write nothing
 
 # ─── Secrets (set in GitHub, never typed here) ────────────────────────
