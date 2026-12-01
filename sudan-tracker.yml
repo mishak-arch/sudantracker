@@ -1,0 +1,43 @@
+name: Sudan legislative tracker
+
+on:
+  # Every day at 13:00 UTC = 8 AM in New York (9 AM during daylight saving time)
+  schedule:
+    - cron: "0 13 * * *"
+  # Adds a "Run workflow" button on the Actions tab, for demos and testing
+  workflow_dispatch:
+    inputs:
+      keywords:
+        description: "Keywords, separated by commas"
+        default: "sudan,darfur,rapid support forces"
+      start_date:
+        description: "Keep bills with action on or after (YYYY-MM-DD)"
+        default: "2026-01-01"
+      dry_run:
+        description: "Dry run: list matches without writing to Notion"
+        type: boolean
+        default: false
+
+jobs:
+  update-tracker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install requirements
+        run: pip install -r requirements.txt
+
+      - name: Search Congress.gov and update Notion
+        run: python sudan_tracker.py
+        env:
+          CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          KEYWORDS: ${{ github.event.inputs.keywords || 'sudan,darfur,rapid support forces' }}
+          START_DATE: ${{ github.event.inputs.start_date || '2026-01-01' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
