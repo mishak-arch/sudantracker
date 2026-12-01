@@ -32,7 +32,7 @@ KEYWORDS = [
 ]
 START_DATE = os.getenv("START_DATE", "2026-01-01")  # keep bills with action on/after this date
 CONGRESS = int(os.getenv("CONGRESS", "119"))        # 119th Congress = 2025-2026
-NOTION_DATABASE_ID = os.getenv("NOTION_DATABASE_ID", "429918be5a9f80d7ac13c580d39d6969")
+NOTION_DATABASE_ID = os.getenv("NOTION_DATABASE_ID", "429918be5a9f807cb264caa7fec76ef3")
 DRY_RUN = os.getenv("DRY_RUN", "false").strip().lower() == "true"  # true = print only, write nothing
 
 # ─── Secrets (set in GitHub, never typed here) ────────────────────────
@@ -69,6 +69,8 @@ def main():
     matches = find_matching_bills()
     print(f"\nFound {len(matches)} matching measures with action since {START_DATE}.")
 
+    if not DRY_RUN:
+        resolve_database_id()
     existing = set() if DRY_RUN else get_existing_bill_numbers()
     added = 0
     for bill in matches:
@@ -166,6 +168,41 @@ def public_link(bill):
 # ══════════════════════════════════════════════════════════════════════
 # 2) Notion: skip duplicates, then add new rows
 # ══════════════════════════════════════════════════════════════════════
+NOT_CONNECTED_HELP = (
+    "Notion can't see this page or database. In Notion, open the 'Legislative Tracker on "
+    "Sudan Policy' page, click ••• (top right) > Connections, and add your integration. "
+    "Then run the workflow again."
+)
+
+
+def resolve_database_id():
+    """Accept either the database ID or the ID of the page that contains it."""
+    global NOTION_DATABASE_ID
+    NOTION_DATABASE_ID = NOTION_DATABASE_ID.replace("-", "").strip()
+    res = notion_get(f"/v1/databases/{NOTION_DATABASE_ID}")
+    if res.status_code == 200:
+        print(f"Notion database found: {NOTION_DATABASE_ID}")
+        return
+    if res.status_code == 401:
+        sys.exit("Notion rejected the token (401). Re-copy the integration secret into the NOTION_TOKEN secret.")
+
+    # Not a database we can see. Maybe it's the page that holds the database.
+    page = notion_get(f"/v1/blocks/{NOTION_DATABASE_ID}/children?page_size=100")
+    if page.status_code == 200:
+        for block in page.json().get("results", []):
+            if block.get("type") == "child_database":
+                NOTION_DATABASE_ID = block["id"].replace("-", "")
+                print(f"That ID is the page; using the database inside it: {NOTION_DATABASE_ID}")
+                return
+        sys.exit("Found the Notion page, but there's no database on it. Check the ID.")
+    sys.exit(f"{NOT_CONNECTED_HELP}\n(ID tried: {NOTION_DATABASE_ID}; Notion said: {res.text[:200]})")
+
+
+def notion_get(path):
+    headers = {"Authorization": f"Bearer {NOTION_TOKEN}", "Notion-Version": NOTION_VERSION}
+    return requests.get(NOTION_API + path, headers=headers, timeout=60)
+
+
 def get_existing_bill_numbers():
     """Read every 'Bill No.' already in the database so nothing is added twice."""
     seen, cursor = set(), None
@@ -209,12 +246,10 @@ def notion_post(path, body):
         if res.status_code == 429 or res.status_code >= 500:
             time.sleep(2 * (attempt + 1))
             continue
-        if res.status_code in (401, 404):
-            sys.exit(
-                f"Notion error {res.status_code}. Check that the NOTION_TOKEN secret is right and that "
-                "the integration is connected to the 'Legislative Tracker on Sudan Policy' page "
-                "(page menu > Connections)."
-            )
+        if res.status_code == 401:
+            sys.exit("Notion rejected the token (401). Re-copy the integration secret into the NOTION_TOKEN secret.")
+        if res.status_code == 404:
+            sys.exit(NOT_CONNECTED_HELP)
         sys.exit(f"Notion error {res.status_code} on {path}: {res.text[:300]}")
     sys.exit(f"Notion kept failing on {path}. Try again later.")
 
